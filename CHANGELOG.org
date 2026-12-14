@@ -1,0 +1,18 @@
+#+title: open-in.el changelog
+
+* 0.1.0 (unreleased)
+
+- Add core placement engine (=open-in.el=) with built-in =right=,
+  =below=, =left=, =above=, =window=, =tab=, and =frame= placements and
+  extensible =open-in-placements= / =open-in-register-placement=.
+- Add window selection policies (=selected= with side-window and
+  atomic-window fallback, and =ace= via optional =ace-window=),
+  customizable balancing (=open-in-balance-windows=), automatic rollback
+  on error or =quit=, and =open-in-return-window= tracking.
+- Add Embark integration (=open-in-embark.el=) with opt-in
+  =open-in-embark-mode=, no forced default keybindings, clean keymap and
+  =embark-keymap-alist= teardown, Embark Collect origin tracking, stray
+  window cleanup, and deferred tab/frame creation.
+- Add lazy target adapters for files, buffers, bookmarks, libraries,
+  Consult locations and grep results, Org headings and links (skipping
+  splits for external links), and Org-roam nodes.

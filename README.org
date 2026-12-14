@@ -1,0 +1,323 @@
+#+title: open-in.el
+
+Open files, buffers, bookmarks, search hits, Org headings/links,
+Org-roam nodes, or any custom Elisp target in a new split, window,
+tab-bar tab, frame, or custom workspace — both from Elisp and directly
+from Embark.
+
+* Highlights
+
+- *Clean two-layer architecture:* =open-in.el= is a zero-dependency
+  placement engine (=open-in=) usable anywhere in Elisp;
+  =open-in-embark.el= layers Embark target adapters and keymap bindings
+  on top.
+- *Side-window and atomic-window safe:* never tries to split side
+  windows (such as =treemacs= or =dirvish-side=) or atomic windows.
+  Falls back to the most recently used splittable window under the
+  =selected= policy, and filters them out of =ace-window= prompts.
+- *Prompt before mutating, clean up on abort:* interactive window
+  selection (=ace-window=) runs before any split, tab, or frame is
+  created. If the target opener signals an error or =C-g=, the newly
+  created split, tab, or frame is automatically removed.
+- *No surprise default bindings:* =open-in-embark-keys= defaults to
+  =nil= so enabling =open-in-embark-mode= never clashes with your
+  existing Embark keymaps. Disabling the mode restores all modified
+  keymaps and =embark-keymap-alist= entries cleanly.
+- *Embark edge cases handled:* remembers the Embark Collect origin
+  window, cleans up stray Embark action popup windows, defers =tab= and
+  =frame= creation so Embark's UI isn't cloned into the new destination,
+  keeps actions non-interactive so Embark preserves text properties and
+  structs, and avoids stealing focus when =embark-quit-after-action= is
+  =nil=.
+- *Extensible everywhere:* plug in custom placements (Doom workspaces,
+  =persp-mode=, =tabspaces=, =activities.el=), custom window policies,
+  and custom Embark target adapters.
+
+* Why not =other-window-prefix= or =display-buffer-alist=?
+
+Emacs's built-in =other-window-prefix= / =other-tab-prefix= and Embark's
+=ace-window= wiki snippets rely on =display-buffer= overrides or require
+an extra prefix step. =open-in.el= instead gives you:
+
+- Single-keystroke placement from =embark-act= across heterogeneous
+  target types.
+- Reliable placement even for openers that call =switch-to-buffer= or
+  =org-open-at-point= directly instead of =pop-to-buffer=.
+- Pre-capture of target state (relative file paths, markers, external
+  vs. internal Org link detection) before creating the destination.
+- Consistent handling of side windows, Embark Collect buffers, error
+  rollback, and custom workspace managers.
+
+* Requirements
+
+- Emacs 29.1 or later.
+- Optional: =embark= (for =open-in-embark=), =ace-window= (for the
+  =ace= window policy), =embark-consult=, =org=, and =org-roam=.
+
+* Installation
+
+** Vanilla Emacs
+
+Run =M-x package-vc-install= and enter this repository URL:
+
+#+begin_example
+https://github.com/inrosk/open-in.el
+#+end_example
+
+#+begin_src emacs-lisp
+(require 'open-in)
+(require 'open-in-embark)
+#+end_src
+
+** use-package
+
+Emacs 30 and later support the built-in =:vc= keyword. On Emacs 29,
+install with =package-vc-install= first and omit the =:vc= line.
+
+#+begin_src emacs-lisp
+(use-package open-in
+  :vc (:url "https://github.com/inrosk/open-in.el" :rev :newest))
+
+(use-package open-in-embark
+  :after embark
+  :custom
+  (open-in-embark-keys
+   '(("C-v"   right)
+     ("M-v"   below)
+     ("C-S-v" right ace)
+     ("M-V"   below ace)
+     ("C-t"   tab)))
+  :config
+  (open-in-embark-mode 1))
+#+end_src
+
+** straight.el
+
+#+begin_src emacs-lisp
+(straight-use-package
+ '(open-in :type git :host github :repo "inrosk/open-in.el"))
+#+end_src
+
+** Doom Emacs
+
+In =packages.el=:
+
+#+begin_src emacs-lisp
+(package! open-in
+  :recipe (:host github
+           :repo "inrosk/open-in.el"
+           :files ("open-in.el" "open-in-embark.el")))
+#+end_src
+
+In =config.el=:
+
+#+begin_src emacs-lisp
+(use-package! open-in-embark
+  :after embark
+  :config
+  (setq open-in-embark-keys
+        '(("C-v"   right)
+          ("M-v"   below)
+          ("C-S-v" right ace)
+          ("M-V"   below ace)
+          ("C-t"   tab)))
+  (open-in-embark-mode 1))
+#+end_src
+
+Run =doom sync= and restart Emacs.
+
+* Core API (=open-in.el=)
+
+Call =open-in= with a placement symbol and a zero-argument =VISIT=
+function that displays the target in the newly selected window:
+
+#+begin_src emacs-lisp
+;; Split the selected (or MRU non-side) window to the right
+(let ((path (expand-file-name file)))
+  (open-in 'right (lambda () (find-file path))))
+
+;; Ask with ace-window which window to split below
+(open-in 'below (lambda () (switch-to-buffer buf)) :policy 'ace)
+
+;; Open in a new tab-bar tab
+(open-in 'tab #'org-tree-to-indirect-buffer)
+
+;; Pick an existing window with ace-window and open there (no split)
+(open-in 'window (lambda () (switch-to-buffer buf)) :policy 'ace)
+#+end_src
+
+** Built-in placements
+
+| Placement | Description                                                      |
+|-----------+------------------------------------------------------------------|
+| =right=   | Split the chosen target window to the right.                     |
+| =below=   | Split the chosen target window below.                            |
+| =left=    | Split the chosen target window to the left.                      |
+| =above=   | Split the chosen target window above.                            |
+| =window=  | Reuse the chosen target window without splitting (pairs with =ace=). |
+| =tab=     | Create a new =tab-bar= tab.                                      |
+| =frame=   | Create and focus a new Emacs frame.                              |
+
+** Built-in window policies
+
+| Policy     | Description                                                        |
+|------------+--------------------------------------------------------------------|
+| =selected= | Split the origin/selected window, or MRU splittable window if on a side/atomic window. |
+| =ace=      | Prompt with =ace-window= across splittable windows (no prompt when only one exists). |
+
+You can also pass any custom function =(lambda (origin-window prompt) -> window)=
+directly via =:policy= or register it in =open-in-window-policies=.
+
+** Core customization options
+
+| Option                                | Default                         | Description                                                 |
+|---------------------------------------+---------------------------------+-------------------------------------------------------------|
+| =open-in-default-policy=              | ='selected=                     | Fallback window policy for placements with =:needs-target=. |
+| =open-in-splittable-window-predicate= | =#'open-in-splittable-window-p= | Predicate deciding which windows may be targeted or split.  |
+| =open-in-balance-windows=             | =t=                             | Rebalance after splits (=t=, =nil=, or a zero-arg function). |
+| =open-in-window-policies=             | =selected=, =ace=               | Alist mapping policy symbols to selector functions.         |
+| =open-in-placements=                  | Built-in placements above       | Alist mapping placement symbols to specification plists.    |
+
+** Registering custom placements
+
+Use =open-in-register-placement= to add workspaces or any other
+destination. Entries in =open-in-embark-keys= referencing a placement
+that is not registered are skipped until you register it and call
+=open-in-embark-refresh=.
+
+Example with Doom Emacs workspaces:
+
+#+begin_src emacs-lisp
+(when (modulep! :ui workspaces)
+  (open-in-register-placement 'workspace
+    :create (lambda (_target)
+              (+workspace/new)
+              (selected-window))))
+#+end_src
+
+Example with =tabspaces=:
+
+#+begin_src emacs-lisp
+(open-in-register-placement 'workspace
+  :create (lambda (_target)
+            (tabspaces-switch-or-create-workspace)
+            (selected-window))
+  :defer-in-embark t)
+#+end_src
+
+* Embark Integration (=open-in-embark.el=)
+
+** Configuring keys
+
+Set =open-in-embark-keys= to a list of =(KEY PLACEMENT)= or
+=(KEY PLACEMENT POLICY)= entries, then enable =open-in-embark-mode=.
+
+Example Evil / Vim-style layout:
+
+#+begin_src emacs-lisp
+(setq open-in-embark-keys
+      '(("C-v"   right)
+        ("M-v"   below)
+        ("C-S-v" right ace)
+        ("M-V"   below ace)
+        ("C-t"   tab)))
+(open-in-embark-mode 1)
+#+end_src
+
+Example Emacs prefix layout (under =o=):
+
+#+begin_src emacs-lisp
+(setq open-in-embark-keys
+      '(("o r" right)
+        ("o b" below)
+        ("o a" right ace)
+        ("o w" window ace)
+        ("o t" tab)
+        ("o f" frame)))
+(open-in-embark-mode 1)
+#+end_src
+
+If you update =open-in-embark-keys=, =open-in-embark-targets=, or
+=open-in-placements= with =setq= while =open-in-embark-mode= is already
+active, call =(open-in-embark-refresh)= (changes via =setopt= or
+Customize refresh automatically).
+
+** Built-in Embark targets
+
+All optional integrations load lazily via =with-eval-after-load=:
+
+| Target             | Feature          | Adapter                                  |
+|--------------------+------------------+------------------------------------------|
+| =file=             | =embark=         | =open-in-embark-target-file=             |
+| =buffer=           | =embark=         | =open-in-embark-target-buffer=           |
+| =bookmark=         | =embark=         | =open-in-embark-target-bookmark=         |
+| =library=          | =embark=         | =open-in-embark-target-library=          |
+| =org-heading=      | =embark-org=     | =open-in-embark-target-org-heading=      |
+| =org-link=         | =embark-org=     | =open-in-embark-target-org-link=         |
+| =org-roam-node=    | =org-roam=       | =open-in-embark-target-org-roam-node=    |
+| =consult-location= | =embark-consult= | =open-in-embark-target-consult-location= |
+| =consult-grep=     | =embark-consult= | =open-in-embark-target-consult-grep=     |
+
+For targets that don't have a dedicated Embark keymap by default (such
+as =consult-location=, =consult-grep=, and =org-roam-node=),
+=open-in-embark-mode= composes a dedicated keymap into
+=embark-keymap-alist= without shadowing any map you already registered.
+
+** Customizing Org behavior
+
+- =open-in-embark-org-internal-link-types=: Org link types opened inside
+  Emacs. External links (such as =https:= or =mailto:=) are opened
+  immediately with =org-open-at-point= without creating an empty split
+  or tab.
+- =open-in-embark-org-heading-after-open-hook=: normal hook run after
+  =open-in-embark-target-org-heading= jumps to a heading.
+- =open-in-embark-org-link-after-open-functions=: abnormal hook called
+  with =LINK-TYPE= after =open-in-embark-target-org-link= opens an
+  internal link.
+
+Example: narrow Org headings into an indirect buffer after opening an
+=id:= link:
+
+#+begin_src emacs-lisp
+(add-hook 'open-in-embark-org-link-after-open-functions
+          (lambda (link-type)
+            (when (and (equal link-type "id")
+                       (derived-mode-p 'org-mode)
+                       (not (org-before-first-heading-p)))
+              (let ((org-indirect-buffer-display 'current-window))
+                (org-tree-to-indirect-buffer)))))
+#+end_src
+
+** Adding or overriding targets
+
+Use =open-in-embark-register-target= (and =open-in-embark-make-adapter=
+for simple openers):
+
+#+begin_src emacs-lisp
+(open-in-embark-register-target 'imenu
+  :name "imenu"
+  :adapter (open-in-embark-make-adapter #'imenu))
+#+end_src
+
+For manual keymap binding without =open-in-embark-mode=, call
+=open-in-embark-bind-actions= directly:
+
+#+begin_src emacs-lisp
+(open-in-embark-bind-actions embark-file-map "file" #'open-in-embark-target-file)
+#+end_src
+
+* Development
+
+Byte-compile with warnings as errors and run the ERT suite:
+
+#+begin_src sh
+emacs -Q --batch -L . \
+  --eval '(setq byte-compile-error-on-warn t)' \
+  -f batch-byte-compile open-in.el open-in-embark.el test/open-in-test.el
+
+emacs -Q --batch -L . -l test/open-in-test.el -f ert-run-tests-batch-and-exit
+#+end_src
+
+* License
+
+GPL-3.0-or-later. See [[file:LICENSE][LICENSE]].
